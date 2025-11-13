@@ -1,0 +1,161 @@
+local Players = game:GetService("Players")
+local HP_FLOOR = 10
+
+local ADMIN_IDS = {
+    -- 12345678,
+}
+
+-- data tables
+local protected = {}          -- {player = true}
+local activated = {}          -- {player = true}
+local activationStep = {}     -- activation progress per admin
+local selectedTarget = {}     -- selected target player per admin
+
+local function isAdmin(p)
+    if #ADMIN_IDS == 0 then return true end
+    for _, id in ipairs(ADMIN_IDS) do
+        if p.UserId == id then return true end
+    end
+    return false
+end
+
+local function discreetMsg(p, txt)
+    p:SendNotification({
+        Title = "",
+        Text = txt,
+        Duration = 3
+    })
+end
+
+---------------------------------------
+-- HEALTH PROTECTION LOGIC
+---------------------------------------
+local function protectPlayer(target)
+    protected[target] = true
+    local hum = target.Character and target.Character:FindFirstChildOfClass("Humanoid")
+    if hum and hum.Health < HP_FLOOR then
+        hum.Health = HP_FLOOR
+    end
+    discreetMsg(target, "Protection ON")
+end
+
+local function unprotectPlayer(target)
+    protected[target] = nil
+    discreetMsg(target, "Protection OFF")
+end
+
+local function attachHumanoid(h, p)
+    h.HealthChanged:Connect(function(newHealth)
+        if protected[p] and newHealth < HP_FLOOR then
+            h.Health = HP_FLOOR
+        end
+    end)
+end
+
+---------------------------------------
+-- CHAT COMMAND HANDLING
+---------------------------------------
+local function handleChat(p, msg)
+    msg = string.lower(msg)
+    if not isAdmin(p) then return end
+
+    local step = activationStep[p] or 0
+
+    ---------------------------------------
+    -- ACTIVATION SEQUENCE
+    ---------------------------------------
+    if msg == "67" and step == 0 then
+        activationStep[p] = 1
+        discreetMsg(p, "...")
+        return
+    elseif msg == "wsgmy g" and step == 1 then
+        activationStep[p] = 2
+        discreetMsg(p, "...")
+        return
+    elseif msg == "alright i will let you know ilil becazue of it" and step == 2 then
+        activated[p] = true
+        activationStep[p] = nil
+        discreetMsg(p, "✅ Activated")
+        return
+    end
+
+    -- must be activated to continue
+    if not activated[p] then return end
+
+    ---------------------------------------
+    -- SELF PROTECTION COMMANDS
+    ---------------------------------------
+    if msg == "loll" then
+        protectPlayer(p)
+        return
+    elseif msg == "gggs" then
+        unprotectPlayer(p)
+        return
+    end
+
+    ---------------------------------------
+    -- TARGET SELECTION
+    ---------------------------------------
+    if msg:sub(1, 5) == "loll " then
+        local username = msg:sub(6):gsub("%s+", "")
+        local target = Players:FindFirstChild(username)
+
+        if target then
+            selectedTarget[p] = target
+            discreetMsg(p, "Target selected: " .. target.Name)
+        else
+            discreetMsg(p, "Player not found.")
+        end
+        return
+    end
+
+    ---------------------------------------
+    -- TOGGLE TARGET PROTECTION
+    ---------------------------------------
+    local target = selectedTarget[p]
+    if target then
+        if msg == "badd" then
+            protectPlayer(target)
+            discreetMsg(p, "Protection ENABLED for " .. target.Name)
+        elseif msg == "ggood" then
+            unprotectPlayer(target)
+            discreetMsg(p, "Protection DISABLED for " .. target.Name)
+        end
+    end
+end
+
+---------------------------------------
+-- PLAYER ATTACH
+---------------------------------------
+local function attachPlayer(p)
+    p.Chatted:Connect(function(msg)
+        handleChat(p, msg)
+    end)
+
+    p.CharacterAdded:Connect(function(char)
+        local hum = char:WaitForChild("Humanoid", 5)
+        if hum then
+            attachHumanoid(hum, p)
+        end
+    end)
+
+    if p.Character then
+        local hum = p.Character:FindFirstChildOfClass("Humanoid")
+        if hum then
+            attachHumanoid(hum, p)
+        end
+    end
+end
+
+for _, p in ipairs(Players:GetPlayers()) do
+    attachPlayer(p)
+end
+
+Players.PlayerAdded:Connect(attachPlayer)
+
+Players.PlayerRemoving:Connect(function(p)
+    protected[p] = nil
+    activated[p] = nil
+    activationStep[p] = nil
+    selectedTarget[p] = nil
+end)
